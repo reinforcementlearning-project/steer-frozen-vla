@@ -1,7 +1,7 @@
 # Frozen SmolVLA + DSRL-SAC: 학습, checkpoint 선정, 공통 SAC 설정 문제
 
 - 작성: 2026-11-28, 서버 `summit2`, 저장소 `~/steer-frozen-vla`, 브랜치 `dsrl/noise-sac`
-- 범위: DSRL-SAC 3 seed 학습, validation에 의한 checkpoint 선정, validation 결과 분석. **Test는 아직 돌리지 않았다**(§7).
+- 범위: DSRL-SAC 3 seed 학습, validation에 의한 checkpoint 선정, validation 결과 분석. Test 결과는 [`dsrl-test.md`](dsrl-test.md)에 따로 정리했다(이 문서 작성 뒤인 2026-11-29에 완료).
 - 원본 결과: `results/dsrl_train_v1_s{42,43,44}/`, `results/dsrl_validation/` (서버, git 미추적). 요약 사본: [`docs/evidence/dsrl_validation/`](evidence/dsrl_validation/)
 - 표기: **측정**은 로그와 평가에서 직접 계산한 값이고, **추정**은 측정에 근거한 해석이다(인과 미확정).
 - 기준 문서: [`dynamic_libero_v2.md`](dynamic_libero_v2.md) §7(공통 프로토콜), `eval/residual-robustness` 브랜치의 `docs/residual-robustness-evaluation.md` §1.2, §7.2(checkpoint 선정 규칙)
@@ -220,11 +220,13 @@ Residual의 `configs/validation_rule.json`을 바꾸지 않고 적용했다.
 
 ## 6. 합의가 필요한 사항
 
-1. **seed 43의 공식 checkpoint.** 규칙 그대로면 `ckpt_00000200`(업데이트 0번), 업데이트 0번인 후보를 빼면 `ckpt_00001300`이다. Test 숫자를 보기 전에 정해야 한다. 두 checkpoint 모두 test 대기열에 넣어 두었다.
+1. **seed 43의 공식 checkpoint.** 규칙 그대로면 `ckpt_00000200`(업데이트 0번), 업데이트 0번인 후보를 빼면 `ckpt_00001300`이다. Test 숫자를 보기 전에 정해야 한다. 두 checkpoint 모두 test 대기열에 넣어 두었다. (갱신 2026-11-29: 정하기 전에 두 후보의 test가 모두 끝났다. [`dsrl-test.md`](dsrl-test.md) §6 참고.)
 2. **공통 SAC 설정을 고칠지.** 고친다면 두 방법을 같은 설정으로 다시 학습해야 비교가 공정하다. 고치지 않는다면 이 문제를 두 방법의 공통 한계로 문서에 적는다.
 3. **Test 진행 순서.** 지금 checkpoint로 test를 먼저 끝낼지, §5의 확인 실험을 먼저 할지.
 
-## 7. Test 계획 (대기 중)
+## 7. Test 계획
+
+- **갱신 (2026-11-29):** 아래 81개 작업은 모두 끝났다. 결과는 [`dsrl-test.md`](dsrl-test.md)에 있다. 아래는 test 전에 적은 계획 그대로다.
 
 - Test 에피소드를 하나도 돌리기 전에 계획을 기록했다: [`queue/test_plan.json`](evidence/dsrl_validation/queue/test_plan.json) (2026-11-28 22:34 작성).
 - 조건: `primary`(0cm, ±x/±y 2cm)와 `distance_4cm`(±x/±y 4cm), 각 50 에피소드, eval seed 0, 결정론적 행동. Residual 문서 §7.2의 9개 조건과 같다.
