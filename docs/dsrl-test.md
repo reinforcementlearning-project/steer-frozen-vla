@@ -98,7 +98,7 @@ Base는 M1 94.0%, M2 81.0%, M3 47.0%다.
 | 44 | M3 4cm | 58.5 | **+11.5** | [+4.0, +19.0] | 0.0062 | 0.056 |
 
 - seed 43 행은 2k 또는 13k 중 하나만 9개 검정에 들어간다. 어느 쪽이든 seed 42, 44의 Holm p는 위와 같다.
-- **측정:** M3의 방향은 세 seed 모두 양(+)이다. seed 42, 44는 bootstrap CI가 0을 넘지만 Holm 보정 후 0.05에 못 미친다.
+- **측정:** M3의 방향은 세 seed 모두 양(+)이다. seed 42, 44는 bootstrap CI가 0을 포함하지 않지만, Holm 보정 후 p는 0.05보다 크다.
 - **측정:** M1은 seed 43, 44에서 −4.0%p(2 에피소드)다. 유의하지 않지만, Residual의 선정 checkpoint(0 ~ +2.0%p)와 달리 음(−)의 방향이다.
 
 ### 3.3 학습하지 않은 기준 (탐색, `T_exploratory_metrics.csv`)
@@ -131,6 +131,21 @@ Base는 M1 94.0%, M2 81.0%, M3 47.0%다.
 
 - **측정:** s42_val, s44_val의 Base 대비 차이는 200 step에서 이미 +11, +17이고 280 step에서 +22, +23이다. 240 ~ 280 step 구간에서도 성공이 계속 늘어난다(Base +6, s42_val +14, s44_val +10).
 - 9개 정책이 모두 실패한 에피소드는 +x 4cm 18개, +y 4cm 15개, −y 4cm 5개, +y 2cm 5개다. 이 조건들의 성공률 상한은 280 step 안에서 낮다.
+
+### 3.6 Validation 점수와 test의 관계 (측정)
+
+같은 ±x/±y 2cm 조건에서 선정 checkpoint의 validation 점수(40 에피소드, eval seed 1000)와 test M2(200 에피소드, eval seed 0)를 나란히 놓았다. 괄호는 같은 에피소드에서의 Base 대비 차이다.
+
+| Seed | Validation (Base 77.5%) | Test M2 (Base 81.0%) |
+|---|---|---|
+| 42 (15k) | 90.0% (+12.5%p) | 83.5% (+2.5%p) |
+| 43 (2k) | 85.0% (+7.5%p) | 81.0% (0.0%p) |
+| 43 (13k) | 82.5% (+5.0%p) | 81.5% (+0.5%p) |
+| 44 (7k) | 87.5% (+10.0%p) | 82.5% (+1.5%p) |
+
+- **측정:** Validation에서의 Base 대비 +5.0 ~ +12.5%p는 test에서 0.0 ~ +2.5%p로 줄었다.
+- **추정:** 후보 19개 중 40 에피소드 점수가 가장 높은 것을 고르면, 우연히 높게 나온 점수가 뽑힌다(선정 편향). Validation 점수는 checkpoint 선정에만 쓰고 성능 추정치로 쓰지 않는다.
+- 선정에는 2cm validation 결과만 썼고 4cm 결과는 쓰지 않았다. 따라서 M3에는 이 선정 편향이 직접 들어가지 않는다.
 
 ## 4. Residual-SAC와의 비교 (측정, `R_dsrl_minus_residual.csv`)
 
@@ -202,6 +217,7 @@ Base는 M1 94.0%, M2 81.0%, M3 47.0%다.
 
 - `scripts/eval_dsrl.py`: 평가.
 - `scripts/analyze_dsrl_test.py`: 이 문서의 표.
+- `scripts/smoke_dsrl.sh`: DSRL smoke test(단위 테스트, 짧은 학습, 평가, 기록된 test 결과 재현 확인).
 - [`evidence/dsrl_validation/queue/run_test.sh`](evidence/dsrl_validation/queue/run_test.sh), `jobs.txt`, `test_plan.json`: 대기열 실행 스크립트와 계획.
 
 ### 9.2 증거 (`docs/evidence/dsrl_test/`)
