@@ -23,6 +23,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 TEST = ROOT / "results/dsrl_test"
+ABLATION = ROOT / "results/dsrl_ablation"  # --post-perturb base runs; tables skipped when absent
 OUT = ROOT / "docs/evidence/dsrl_test"
 
 CONDS = (("primary", "0cm"), ("primary", "+x2"), ("primary", "-x2"), ("primary", "+y2"),
@@ -46,10 +47,10 @@ def tag(cond):
     return cond.replace("+", "p").replace("-", "m")
 
 
-def load_dsrl(policy, cond_set, cond):
-    path = TEST / policy / f"{cond_set}_{tag(cond)}.json"
+def load_dsrl(policy, cond_set, cond, root=TEST, post_perturb="policy"):
+    path = root / policy / f"{cond_set}_{tag(cond)}.json"
     d = json.loads(path.read_text())
-    if "wall_seconds" not in d or d["post_perturb"] != "policy" or d["args"]["stochastic"]:
+    if "wall_seconds" not in d or d["post_perturb"] != post_perturb or d["args"]["stochastic"]:
         raise SystemExit(f"incomplete or mismatched report: {path}")
     eps = d["conditions"][cond]["episodes"]
     if [e["seed"] for e in eps] != list(range(50)):
@@ -130,6 +131,48 @@ def write(name, rows):
         w.writeheader()
         w.writerows(rows)
     print(f"wrote {name} ({len(rows)} rows)")
+
+
+def ablation(D):
+    """Post-perturbation ablation (exploratory): full vs --post-perturb base vs Frozen Base."""
+    pols = ("s42_val", "s43_val_rule", "s43_val_trained", "s44_val")
+    perturbed = [(s, c) for s, c in CONDS if c != "0cm"]
+    A = {(p, c): load_dsrl(f"{p}_postoff", s, c, ABLATION, "base")[0] for p in pols for s, c in perturbed}
+    sanity, by_cond, rows = [], [], []
+    for p in pols:
+        n = same_state = same_step = same_pre = steered = decisions = 0
+        for _, c in perturbed:
+            for a, f in zip(A[p, c], D[p, c]):
+                k = sum(z is not None for z in a["latents"])
+                n += 1
+                same_state += a["initial_state_hash"] == f["initial_state_hash"]
+                same_step += a["perturb_events"][0]["step"] == f["perturb_events"][0]["step"]
+                same_pre += (all(z is None for z in a["latents"][k:]) and
+                             all(np.allclose(x, y) for x, y in zip(a["latents"][:k], f["latents"][:k])))
+                steered += a["steered_decisions"]
+                decisions += a["decisions"]
+            by_cond.append({"policy": p, "condition": c, "base": int(succ(D["base", c]).sum()),
+                            "full": int(succ(D[p, c]).sum()), "postoff": int(succ(A[p, c]).sum())})
+        sanity.append({"policy": p, "episodes": n, "same_initial_state": same_state,
+                       "same_perturb_step": same_step, "same_latents_before_perturbation": same_pre,
+                       "steered_decisions_per_episode": round(steered / n, 2),
+                       "decisions_per_episode": round(decisions / n, 2)})
+        for m in ("M2_2cm", "M3_4cm"):
+            cat = lambda T, q: np.concatenate([succ(T[q, c]) for c in METRICS[m]]).astype(bool)  # noqa: E731
+            f, a, b = cat(D, p), cat(A, p), cat(D, "base")
+            w, l = int((f & ~a).sum()), int((~f & a).sum())
+            w2, l2 = int((a & ~b).sum()), int((~a & b).sum())
+            rows.append({"policy": p, "metric": m, "episodes": len(f),
+                         "base_pct": round(100 * b.mean(), 2), "full_pct": round(100 * f.mean(), 2),
+                         "postoff_pct": round(100 * a.mean(), 2),
+                         "full_minus_postoff_pp": round(100 * (f.mean() - a.mean()), 2),
+                         "full_only": w, "postoff_only": l, "mcnemar_p_full_vs_postoff": round(mcnemar(w, l), 5),
+                         "postoff_minus_base_pp": round(100 * (a.mean() - b.mean()), 2),
+                         "postoff_only_vs_base": w2, "base_only": l2,
+                         "mcnemar_p_postoff_vs_base": round(mcnemar(w2, l2), 5)})
+    write("A_postperturb_ablation.csv", rows)
+    write("A_postperturb_by_condition.csv", by_cond)
+    write("A_postperturb_sanity.csv", sanity)
 
 
 def main():
@@ -267,6 +310,11 @@ def main():
         write("R_residual_successes.csv", lv)
     else:
         print("no --residual-evals: skipped the Residual tables")
+
+    if ABLATION.is_dir():
+        ablation(D)
+    else:
+        print("no results/dsrl_ablation: skipped the ablation tables")
 
 
 if __name__ == "__main__":
