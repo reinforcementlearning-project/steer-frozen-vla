@@ -2,128 +2,262 @@
 
 **Learning to Correct a Frozen VLA under Dynamic Object Perturbations: Action-Space Residual RL vs. Flow-Noise RL**
 
-동적 물체 교란이 발생하는 LIBERO 환경에서, 가중치를 고정한 SmolVLA의 행동을 소형 SAC 정책으로 보정한다.
-보정 위치에 따라 두 방법을 비교한다.
+동적 물체 교란이 있는 LIBERO 환경에서, 가중치를 고정한 SmolVLA의 행동을 소형 SAC 정책으로 보정한다. 보정 위치가 다른 두 방법을 같은 환경, 같은 SAC 코드, 같은 평가 프로토콜로 비교한다.
 
-- **Residual-SAC** (이승연): VLA Action에 잔차 보정 `a_exec = clip(a_base + α·tanh(Δa))`
-- **DSRL-SAC** (이다혜): Flow-Matching 초기 노이즈를 RL 정책이 선택 `a_exec = SmolVLA(obs, f(z))`
+- **Residual-SAC** (이승연): VLA action에 잔차를 더한다. `a_exec = clip(a_base + 0.1·tanh(Δa))`. 6D 팔 보정이고 그리퍼는 보정하지 않는다. 매 control step마다 행동한다.
+- **DSRL-SAC** (이다혜): RL 정책이 flow-matching 초기 noise latent를 고른다. `a_exec = SmolVLA(obs, f(z))`. VLA chunk(10 step)마다 한 번 행동한다.
 
-두 방법 모두 같은 SAC 코드(`rl/`)와 같은 Dynamic LIBERO 환경·평가 코드를 사용한다.
+## 1. 결론 요약
 
-## 진행 상황
+- **두 방법 모두 Frozen SmolVLA 대비 강건성 개선이 통계적으로 확인되지 않았고, 두 방법끼리도 구분되지 않는다.**
+  - 사전 등록한 Base 대비 주 검정은 방법마다 9개(seed 3 × 지표 3)이고 Holm 보정을 했다.
+  - 이 중 0.05 미만은 Residual seed 42의 4cm 하나뿐이다(Holm p = 0.017). 그런데 seed 42는 test 결과를 본 뒤 설정을 골랐으므로 완전히 독립적인 검정이 아니다.
+  - DSRL − Residual paired 검정 9개는 모두 Holm p ≥ 0.58이다.
+- **효과의 방향은 일관되지만 크기가 작다.**
+  - 2cm(학습 조건): +0~+4.5%p
+  - 4cm(학습하지 않은 크기): +3.5~+11.5%p
+  - 이득은 두 방법 모두 Frozen VLA가 약한 +x, +y 4cm 방향에 몰려 있다.
+- **"교란에 대한 적응"은 확인되지 않았다.**
+  - Residual: 교란 직후부터 residual을 꺼도 유의한 손실이 없다. 같은 교란 직전 상태에서 방향만 바꿨을 때 residual이 달라지는 정도도 작다. → 방향과 무관한 고정 보정이다.
+  - DSRL: 같은 검사를 아직 하지 않았다.
+- **학습을 끝까지(20k) 하면 오히려 나빠진다.** DSRL은 2cm에서 Base 대비 −10~−19%p다.
+  - 공통 SAC 설정에서, 고정 entropy 보너스가 시간 초과 bootstrap을 통해 누적되는 문제가 원인 후보로 확인됐다. 재학습으로 확인하지는 않았다(§5).
+- Residual의 작은 이득은 교란 시점을 Middle(10~15cm), Late(5~10cm)로 바꾸면 거의 사라진다.
+
+결과를 읽을 때 전제:
+- 공식 지표는 280 step, LIBERO 원본 init state, legacy 18cm 진입 교란 기준이다.
+- **측정**은 평가 기록에서 계산한 값, **추정**은 그 해석이다.
+
+## 2. 결과표
+
+### 2.1 공식 평가 (280 step, 조건당 50 에피소드, eval seed 0, 모든 정책이 같은 에피소드)
+
+- 성공률 단위는 %다.
+  - M1: 0cm
+  - M2: ±x/±y 2cm 균등 평균
+  - M3: ±x/±y 4cm 균등 평균
+- 정책은 seed별 validation 선정 checkpoint다. 선정 규칙(`configs/validation_rule.json`)은 두 방법에 같게 적용했다.
+
+| 정책 | Checkpoint | M1 0cm | M2 2cm | M3 4cm | Base 대비 Holm p (M1 / M2 / M3) |
+|---|---|---|---|---|---|
+| Frozen SmolVLA (Base) | — | 94.0 | 81.0 | 47.0 | — |
+| Residual-SAC s42 † | 12k | 96.0 | 85.5 | 56.5 | 1.0 / 0.86 / **0.017** |
+| Residual-SAC s43 | 7k | 94.0 | 84.0 | 53.0 | 1.0 / 1.0 / 0.99 |
+| Residual-SAC s44 | 6k | 94.0 | 84.0 | 52.0 | 1.0 / 1.0 / 1.0 |
+| DSRL-SAC s42 | 15k | 96.0 | 83.5 | 58.0 | 1.0 / 1.0 / 0.071 |
+| DSRL-SAC s43 (공식) ‡ | 2k | 90.0 | 81.0 | 52.5 | 1.0 / 1.0 / 1.0 |
+| DSRL-SAC s43 (민감도) ‡ | 13k | 92.0 | 81.5 | 50.5 | 1.0 / 1.0 / 1.0 |
+| DSRL-SAC s44 | 7k | 90.0 | 82.5 | 58.5 | 1.0 / 1.0 / 0.056 |
+
+- † **Residual seed 42:** 설정(고정 entropy 계수, 6D, 무작위 방향)을 이전 run들의 test 결과를 보고 골랐다. 그래서 seed 42의 test는 완전히 독립적인 검정이 아니다. seed 43/44는 어떤 선택에도 쓰지 않았다.
+- ‡ **DSRL seed 43:**
+  - 규칙대로 선정된 2k checkpoint는 SAC 업데이트가 0번인 actor다(warmup 중). 학습한 17개 후보 중 이를 넘은 것이 없었다.
+  - 두 후보를 모두 평가한 뒤에 바꾸면 사후 선택이 되므로, 규칙을 바꾸지 않은 2k를 공식으로 두고 13k는 민감도 분석으로 싣는다.
+  - 어느 쪽을 써도 결론은 같다.
+- 검정: 에피소드별 paired sign-flip permutation(200,000회), 방법마다 9개 검정에 Holm 보정, 95% paired bootstrap CI(10,000회).
+- 세부: [Residual](docs/residual-robustness-evaluation.md) §3, [DSRL](docs/dsrl-test.md) §3
+
+**DSRL − Residual (같은 seed, 에피소드별 paired)**
+
+| | M1 | M2 | M3 |
+|---|---|---|---|
+| 차이 범위 (%p) | −4.0 ~ 0.0 | −3.0 ~ −1.5 | −2.5 ~ +6.5 |
+| Holm p | ≥ 0.58 | ≥ 0.58 | ≥ 0.58 |
+
+- 50 에피소드 설계에서 M2/M3의 95% CI 반폭은 약 ±5~7%p다. 따라서 두 방법의 관계는 "차이 없음"이 아니라 **"구분 불가"**다.
+- 출처: [DSRL](docs/dsrl-test.md) §4
+
+### 2.2 최종 20k checkpoint (보조)
+
+| 방법 | M1 | M2 | M3 | Base 대비 M2 (%p) |
+|---|---|---|---|---|
+| Residual-SAC s42 / s43 / s44 | 94 / 92 / 90 | 82.0 / 76.5 / 78.0 | 54.0 / 48.0 / 50.0 | +1.0 / −4.5 / −3.0 |
+| DSRL-SAC s42 / s43 / s44 | 84 / 82 / 78 | 71.0 / 66.0 / 62.0 | 41.0 / 40.0 / 37.5 | −10.0 / −15.0 / −19.0 |
+
+- 두 방법 모두 validation 최고점이 학습 중반(6k~15k)에 있었다. 끝까지 학습한 정책은 더 나쁘다.
+- DSRL 최종 정책은 latent가 한쪽으로 크게 치우쳐 +x 교란에서 무너진다([DSRL](docs/dsrl-test.md) §5).
+
+### 2.3 교란 시점 일반화 (Residual-SAC, Dynamic LIBERO v2, 학습하지 않은 조건)
+
+- 4방향 평균 성공률(%)이다. 모든 run에서 교란 적용률은 100%이고, 거부와 미발생은 0건이다.
+
+| 크기 | 시점 | EEF 거리 | Base | Residual s42 / s43 / s44 | Residual − Base (%p) |
+|---|---|---|---|---|---|
+| 2cm | Early (legacy) | 17.1~18.0cm | 81.0 | 85.5 / 84.0 / 84.0 | +3.0 ~ +4.5 |
+| 2cm | Middle | 14.0~15.0cm | 81.0 | 83.5 / 82.0 / 78.0 | −3.0 ~ +2.5 |
+| 2cm | Late | 8.9~10.0cm | 79.5 | 80.0 / 81.0 / 80.5 | +0.5 ~ +1.5 |
+| 4cm | Early (legacy) | 17.1~18.0cm | 47.0 | 56.5 / 53.0 / 52.0 | +5.0 ~ +9.5 |
+| 4cm | Middle | 14.0~15.0cm | 48.0 | 50.0 / 55.5 / 49.5 | +1.5 ~ +7.5 |
+| 4cm | Late | 8.9~10.0cm | 43.0 | 47.0 / 43.5 / 47.0 | +0.5 ~ +4.0 |
+
+- Middle/Late에서는 Holm 보정 후 유의한 결과가 없다(2cm는 모두 1.0, 4cm는 최소 0.26).
+- 정책 간 교란 발생 step 차이는 0.5 step 이내다.
+- 세부: [docs/residual-v2-generalization.md](docs/residual-v2-generalization.md)
+- DSRL은 이 평가를 아직 하지 않았다. 같은 세트(`timing_middle`, `timing_late`)와 같은 스크립트 구조로 비교할 수 있다.
+
+### 2.4 반응적 보정 검사
+
+| 검사 | Residual-SAC | DSRL-SAC |
+|---|---|---|
+| 교란 후 개입 OFF ablation | Early·Middle·Late, 2cm·4cm 모두 유의한 손실 없음(가장 작은 p = 0.08, s44 Early 4cm). Late +x 4cm는 OFF 쪽이 2~4%p 높음 | 하지 않음 |
+| 같은 직전 상태에서 방향만 바꾼 분기 | 방향 특이 / 공통 residual = 0.06~0.21. 직후(k=1) 방향 특이 성분 ≤ 2e-5 | 하지 않음 |
+| 판정 | **방향과 무관한 고정 보정.** Reactive Adaptation 아님 | 미확인 |
+
+## 3. 환경: Dynamic LIBERO v2
+
+- LIBERO-Object task 0("pick up the alphabet soup and place it in the basket")
+- `lerobot/smolvla_libero`를 frozen 상태로 쓴다. `n_action_steps=10`이다.
+- 교란: 목표 물체를 ±x/±y로 한 번 평행이동한다. 로봇 접촉 중이거나 물체가 들린 상태에서는 하지 않고, 충돌과 작업공간 경계를 검사한다.
+- 시뮬레이터 좌표는 정책 관측에 넣지 않는다.
+
+| Split | 세트 / 프리셋 | 조건 | 용도 |
+|---|---|---|---|
+| `train` | `train_v1` | legacy 18cm 진입, 에피소드마다 ±x/±y 무작위, 2cm, 280 step | 두 방법 공통 학습 조건 |
+| `eval_primary` | `primary` | 0cm, ±x/±y 2cm, 280 step, 50 ep | 공식 지표 |
+| `eval_secondary` | `distance_4cm`, `timing_middle`, `timing_late` 등 | 학습하지 않은 크기와 시점 | 보조 평가 (따로 보고) |
+| `eval_ood` | `ood_spatial` | 초기 물체 위치 ±2.5cm (BDDL 영역 안) | OOD 옵션 |
+| `diagnostic` | `horizon400` 등 | 400 step 등 | 진단 전용 |
+
+결과 해석의 전제가 되는 환경 측정값:
+1. Task 0의 목표 물체는 50개 init state 모두에서 같은 위치에 있다(LIBERO 원본 그대로).
+2. legacy 교란은 사실상 EEF가 18cm 안으로 들어오는 순간(step 27~39)에만 발생한다.
+3. ±y 4cm는 280 step 제한에 의해 결과가 잘린다(400 step 진단은 [Residual 보고서](docs/residual-robustness-evaluation.md) §5.3).
+
+사양, `info` 키, DSRL 연동 방법, 검증 결과는 [docs/dynamic_libero_v2.md](docs/dynamic_libero_v2.md)에 있다.
+
+## 4. 실행 방법 (서버 `summit2`)
+
+```bash
+cd ~/rf/steer-frozen-vla
+source scripts/server_env.sh <gpu>      # $PY, LIBERO 경로, EGL 설정 (설치·환경 변경 없음)
+# 최초 1회: configs/libero/config.yaml, results/artifacts.json 이 필요하다 (docs/day1-runbook.md)
+```
+
+**테스트**
+
+```bash
+CUDA_VISIBLE_DEVICES= "$PY" -m pytest -q -p no:cacheprovider tests            # 106 passed, 11 skipped
+DLV2_SIM=1 "$PY" -m pytest -q -p no:cacheprovider tests/test_dynamic_libero_v2_sim.py   # 실제 LIBERO 11개
+bash scripts/smoke_dsrl.sh [gpu]          # DSRL: 단위 테스트, 짧은 학습, 평가, 기록 결과 회귀 비교 (~10분)
+# Residual: 기존 공식 평가를 v2 legacy 경로로 5 에피소드씩 다시 돌려 step 단위로 비교
+OUT=results/smoke_residual EPISODES=5 JOBS=4 scripts/run_v2_generalization.sh \
+    docs/evidence/residual_v2_generalization/jobs_smoke.txt
+"$PY" scripts/check_v2_eval_smoke.py results/smoke_residual --v1-dir results/residual_robustness/evals
+```
+
+**학습 (seed당 약 20~30분, 20,000 control step)**
+
+```bash
+scripts/launch_residual_variant.sh 6d_rand_fixa001 <gpu> <seed>            # Residual-SAC
+"$PY" -B train_dsrl.py --preset train_v1 --seed <seed> --run-dir results/dsrl_train_v1_s<seed>   # DSRL-SAC
+```
+
+**Checkpoint 선정과 평가**
+
+```bash
+scripts/validate_checkpoints.sh <residual run dir>              # validation (eval seed 1000) → selection.json
+scripts/run_robustness_chain.sh <seed>                          # Residual: 선정 + 9개 조건 test + ablation
+"$PY" scripts/eval_residual.py --checkpoint <ckpt> --v2-set timing_middle --v2-condition=+y2 \
+    --episodes 50 --seed 0 --out results/x.json                 # Residual: v2 세트 평가
+"$PY" -B scripts/eval_dsrl.py --policy <ckpt|base|gaussian> --set primary --condition=+x2 --out results/y.json
+```
+
+**분석**
+- `scripts/analyze_residual_robustness.py`: Residual 공식 평가
+- `scripts/analyze_v2_generalization.py --distance 2|4`: Residual 교란 시점 일반화
+- `scripts/analyze_dsrl_validation.py`, `scripts/analyze_dsrl_test.py`: DSRL
+
+`-`로 시작하는 조건은 `--condition=-x2`처럼 `=`를 붙여 넘긴다.
+
+## 5. 공통 SAC 설정 이슈 (두 방법 공통, 미해결)
+
+- **측정:**
+  - `rl/` SAC는 entropy 계수를 고정(0.01)하면 매 step entropy 보너스를 Q에 더한다.
+  - 280 step 시간 초과는 bootstrap되므로, 이 보너스가 누적되어 sparse 성공 보상(최대 1)을 넘는다.
+  - 그 결과 Q 평균이 Residual은 2.0~2.1, DSRL은 1.2~1.3에 이른다.
+  - DSRL critic은 15k 이후 세 seed 모두에서 시간 초과 에피소드를 성공 에피소드보다 높게 평가한다.
+- **추정:** 학습 후반의 성능 하락(§2.2)의 원인 후보다. 설정을 고쳐 다시 학습하는 확인 실험은 하지 않았다.
+- 참고: Residual의 고정 계수 0.01은, auto-α가 0.003~0.005까지 떨어지면서 entropy가 붕괴하고 단일 방향 편향이 생긴 문제를 피하려고 고른 값이다([진단 보고서](docs/residual-s42-diagnostics.md)).
+- 출처: [DSRL validation](docs/dsrl-validation.md) §5
+
+## 6. 문서
+
+| 문서 | 내용 |
+|---|---|
+| [docs/dynamic_libero_v2.md](docs/dynamic_libero_v2.md) | 공통 환경 사양, `info` 키, 학습·평가 split, DSRL 연동, 시뮬레이터 검증 |
+| [docs/residual-s42-diagnostics.md](docs/residual-s42-diagnostics.md) | Residual seed 42: auto-α entropy 붕괴 진단, 6D, 무작위 방향, 고정 계수 선택 경위 |
+| [docs/residual-robustness-evaluation.md](docs/residual-robustness-evaluation.md) | Residual 3 seed 공식 평가, 적응 검사(C1~C4), 환경 검증, 400 step 진단 |
+| [docs/residual-v2-generalization.md](docs/residual-v2-generalization.md) | Residual Early/Middle/Late × 2cm/4cm 일반화, ablation, 분기 분석 |
+| [docs/dsrl-validation.md](docs/dsrl-validation.md) | DSRL 학습, checkpoint 선정, 공통 SAC 설정 문제 |
+| [docs/dsrl-test.md](docs/dsrl-test.md) | DSRL 공식 평가, Residual과의 paired 비교 |
+| [docs/day1-runbook.md](docs/day1-runbook.md), [docs/day1-results.md](docs/day1-results.md), [docs/residual-seed42-training.md](docs/residual-seed42-training.md) | 초기 환경 구성과 파이프라인 검증 기록 |
+
+- 증거(CSV, JSON, 그림, 에피소드 단위 결과): `docs/evidence/<보고서별>/`
+- 원본 평가 보고서와 checkpoint: 서버 `results/` (git 미추적)
+
+## 7. 저장소 구조
+
+```
+rl/                          공통 SAC (SACAgent, ReplayBuffer, OffPolicyTrainer) — rl/README.md
+envs/
+  libero_env.py              LeRobot LiberoEnv 생성
+  perturbation.py            v1 DynamicLibero (legacy 18cm 규칙)
+  dynamic_libero.py          v2 wrapper (Early/Middle/Late, chunk phase, OOD 초기 위치, info 계약)
+  dynamic_libero_config.py   설정, 프리셋, make_dynamic_libero
+configs/
+  dynamic_libero_v2.yaml     학습·평가 split
+  validation_rule.json       checkpoint 선정 규칙 (두 방법 공통)
+  robustness_protocol.json   사전 등록 분석 프로토콜
+models/
+  smolvla_wrapper.py         Frozen SmolVLA (chunk queue)
+  noise_wrapper.py           DSRL noise 주입
+policies/
+  residual_policy.py         ResidualEnv (Residual-SAC)
+  noise_policy.py            DSRL noise-latent env
+train_residual.py, train_dsrl.py
+scripts/                     평가, validation, 분석, smoke, 실행 스크립트
+tests/                       단위 테스트 + 시뮬레이터 테스트 (DLV2_SIM=1)
+docs/                        보고서와 evidence
+results/                     학습·평가 원본 (git 제외)
+```
+
+## 8. 진행 상황
 
 | 모듈 | 담당 | 상태 |
 |---|---|---|
-| `rl/` 공통 SAC 학습 프레임워크 (계획서 8-1) | 이다혜 | ✅ 구현·테스트 완료 |
-| `models/noise_wrapper.py` SmolVLA 노이즈 주입 (8-2) | 이다혜 | ⬜ |
-| `policies/noise_policy.py`, `train_dsrl.py` (8-3) | 이다혜 | ⬜ |
-| `envs/libero_env.py`, `envs/perturbation.py` (7-1, 7-2) | 이승연 | 정상·접근 중 0/2/4cm 교란 실행 검증 |
-| `models/smolvla_wrapper.py` (7-1) | 이승연 | Frozen checkpoint 로딩·실제 성공 rollout·chunk 검증 |
-| `policies/residual_policy.py`, `train_residual.py` (7-3) | 이승연 | 공통 Trainer 업데이트·저장·재시작 검증, 본 학습 미완료 |
-| `evaluation/evaluate.py` | 이승연 주도 | ⬜ |
+| `rl/` 공통 SAC | 이다혜 | ✅ 구현·테스트 완료. 고정 entropy 계수와 시간 초과 bootstrap 문제는 미해결(§5) |
+| `models/noise_wrapper.py`, `policies/noise_policy.py`, `train_dsrl.py` | 이다혜 | ✅ 3 seed 학습, validation 선정, 공식 평가 완료 |
+| `envs/` Dynamic LIBERO v1/v2 | 이승연 | ✅ v2 구현, 시뮬레이터 및 Frozen VLA 검증, legacy 결과 재현 |
+| `models/smolvla_wrapper.py` | 이승연 | ✅ Frozen checkpoint, chunk 재계획 주기 검증 |
+| `policies/residual_policy.py`, `train_residual.py` | 이승연 | ✅ 3 seed 학습, 선정, 공식 평가, v2 일반화 평가 완료 |
+| DSRL 교란 후 개입 ablation, v2 시점 평가 | 이다혜 | ⬜ 하지 않음 |
+| 공통 SAC 설정 수정 후 재학습 | 공동 | ⬜ 하지 않음 (범위 밖) |
 
-## 디렉터리 구조
+## 9. 한계
 
-```
-dynamic_vla_rl/
-├── rl/                      # 공통 SAC (이다혜) — 자세한 사용법: rl/README.md
-│   ├── interface.py         #   ActionSpec(가변 Action 차원), RLAgent / GymLikeEnv 프로토콜
-│   ├── sac.py               #   SACAgent, SACConfig
-│   ├── replay_buffer.py     #   ReplayBuffer (npz 저장/복원)
-│   ├── trainer.py           #   OffPolicyTrainer, TrainerConfig (warm-up, UTD, 로그, 평가, checkpoint/resume)
-│   ├── logger.py            #   CSV 로거
-│   └── toy_env.py           #   테스트용 PointReachEnv, gymnasium 어댑터
-├── scripts/
-│   └── sanity_check_sac.py  # 간단한 연속 제어 문제에서 SAC 동작 확인 (Stage 0)
-├── tests/
-│   └── test_sac.py          # 단위 테스트
-├── envs/ models/ policies/ evaluation/ configs/   # (예정)
-├── results/                 # 학습 로그·checkpoint (git 제외)
-└── requirements.txt
-```
+- Task 하나이고, 목표 물체 위치는 고정이다(원본 init state 50개).
+- 공식 지표의 교란은 하나의 시점(18cm 진입), 4방향, 2개 크기다.
+- 조건당 50 에피소드라서 5%p 이하의 차이는 구분할 수 없다. seed는 3개라 seed 수준 검정은 하지 않고 범위만 서술했다.
+- Residual seed 42는 완전히 독립적인 test가 아니다. DSRL 검정 방법은 test 후에 Residual 프로토콜을 그대로 적용했다.
+- 하이퍼파라미터 탐색은 하지 않았다. 각 방법은 고정 설정 하나에 대한 결과다.
+- 학습 granularity가 다르다. Residual은 step마다 행동하고 step당 1회 업데이트, DSRL은 chunk마다 행동하고 결정당 10회 업데이트한다. 20k step 동안 업데이트 수는 약 1.9만 대 1.8만이다.
 
-## 설치
+## 10. 공통 SAC 사용법 (요약)
 
-```bash
-pip install -r requirements.txt
-# GPU 서버: torch는 CUDA 버전에 맞게 설치 (https://pytorch.org)
-```
-
-LIBERO / LeRobot / SmolVLA 의존성은 환경 모듈이 추가될 때 함께 기재한다.
-
-### 서버에서 SmolVLA·LIBERO 실행
-
-[Day 1 실행 방법](docs/day1-runbook.md)에 checkpoint revision, 프로젝트 전용 설정,
-정규화·gripper·추론 주기, 교란 정의 및 실제 LIBERO에서 공통 Trainer를 검증하는 명령을 정리했다.
-[Day 1 검증 결과](docs/day1-results.md): 실제 성공 rollout, Action Chunk, 조건별 50회 교란 평가,
-공통 Trainer 업데이트·저장·재시작 및 원시 로그.
-[Residual-SAC seed 42 학습 기록](docs/residual-seed42-training.md): 보상·transition·행동 주기 검증,
-512-step 짧은 학습과 2cm 교란 본 학습 설정·저장 경로. 본 학습은 진행 상태를 확인해야 하며 완료로 표시하지 않는다.
-서버 작업은 `~/rf/steer-frozen-vla`에서 수행하며 기존 연구 환경은 읽어서 사용한다.
-
-현재 검증된 환경: Python 3.12.16, LeRobot 배포 메타데이터 0.6.2,
-torch 2.7.1+cu126, transformers 5.5.4, hf-libero 0.1.4, robosuite 1.4.0, mujoco 3.8.1,
-num2words 0.5.14. 실제 GPU는 A10이며 12GB GPU에서 측정한 결과로 간주하지 않는다.
-LeRobot 소스의 동봉 revision 표시는 `9f45b7b37cc4b33f8ecdb503aa4d209370bd528d`이며
-해당 소스 디렉터리에는 Git metadata가 없어 HEAD를 직접 확인한 값과 구분한다.
-
-학습/평가 seed, 환경 step, RL 결정 횟수, SAC update, VLA 호출 수는 따로 기록한다.
-정책별 독립 학습 seed 최소 2개(목표 3개), 조건별 평가 최소 50 episode와 성공률 95% CI가
-필수이며, 원래 랜덤 noise Base와 고정 `w=0`은 서로 다른 대조군이다.
-
-## 공통 SAC 사용법 (요약)
-
-환경은 gymnasium API(`reset() -> (obs, info)`, `step(a) -> (obs, r, terminated, truncated, info)`)를 따르고
-1-D `np.ndarray` 관측과 `info["success"]`를 반환하면 된다. 선택적으로 `info["vla_calls"]`를 넣으면 VLA 호출 수가 Budget으로 기록된다.
+환경은 gymnasium API를 따르고 1-D `np.ndarray` 관측과 `info["success"]`를 반환한다. `info["vla_calls"]`를 넣으면 VLA 호출 수가 Budget으로 기록된다.
 
 ```python
 from rl import ActionSpec, SACAgent, SACConfig, OffPolicyTrainer, TrainerConfig
 
-spec = ActionSpec(dim=7, low=-1, high=1, name="residual")              # Residual-SAC
+spec = ActionSpec(dim=6, low=-1, high=1, name="residual")                    # Residual-SAC (6D)
 # spec = ActionSpec(dim=latent_dim, low=-2.5, high=2.5, name="noise_latent")  # DSRL-SAC
-
-agent = SACAgent(obs_dim=env.obs_dim, action_spec=spec, config=SACConfig())
-trainer = OffPolicyTrainer(env, agent, TrainerConfig(
-    total_env_steps=20_000, warmup_steps=1_000, learning_starts=1_000,
-    warmup_policy="zero",      # Residual: "zero"(=Frozen VLA 그대로) / DSRL: "gaussian"(=원래 노이즈)
-    utd_ratio=2, eval_every=2_000, checkpoint_every=2_000,
-    run_dir="results/residual_dyn_s0", seed=0,
-    episode_info_keys=["perturb_step", "perturb_dist"],
-), eval_env=eval_env)
-trainer.train()                     # 중단 후 재시작: trainer.resume(); trainer.train()
-
-agent = SACAgent.from_checkpoint("results/residual_dyn_s0/checkpoints/latest.pt")  # 평가용 재로드
+agent = SACAgent(obs_dim=env.obs_dim, action_spec=spec, config=SACConfig(autotune_alpha=False, init_alpha=0.01))
+trainer = OffPolicyTrainer(env, agent, TrainerConfig(total_env_steps=20_000, warmup_steps=1_000, run_dir="results/run"))
+trainer.train()                     # 재시작: trainer.resume(); trainer.train()
 ```
 
-출력: `results/<run>/{config.json, train.csv, episodes.csv, eval.csv, checkpoints/}`
-— 설정값·로그 항목 상세는 [rl/README.md](rl/README.md) 참고.
-
-## 실험 공통 규약 (계획서 9장)
-
-- **학습 Budget**: 환경 Step, VLA 호출 수, Optimizer Update 수를 모두 기록 (trainer가 자동 기록)
-- **평가**: Task·초기 상태·교란 Seed·Episode 길이·성공 기준 통일 (`eval_seed + i`로 고정 seed 평가)
-- **Action Granularity**: Residual(매 제어 Step) vs Noise(매 Chunk) 실행 주기와 상호작용 수 명시
-- **보상**: 공통 성공 신호, Shaping 사용 여부와 설정 일치
-- 각자 독립적인 LIBERO 환경·평가 코드를 따로 작성하지 않는다.
-
-## 검증 결과
-
-### 공통 SAC (`rl/`, 2026-11-24, CPU / torch 2.15.0, gymnasium 1.4.0)
-
-```bash
-python -m pytest tests -q                                   # 12 passed (~5분; -k "not learns" 시 ~25초)
-python scripts/sanity_check_sac.py --env pendulum --steps 12000
-python scripts/sanity_check_sac.py --env point --dim 7 --steps 20000
-```
-
-| 확인 항목 | 결과 |
-|---|---|
-| 단위 테스트 (가변 차원·범위, log-prob, update, save/load, buffer, resume, warm-up, 학습) | 12/12 통과 |
-| Pendulum-v1 평가 return (기준: 무작위 ≈ −1200, 해결 ≈ −200) | 2.4k: −1252 → 4.8k: −126 → 12k: **−109** |
-| PointReach 2-D 성공률 (6k step) | ≥ 0.8 (테스트 기준 통과) |
-| PointReach 7-D 평가 return (Residual과 같은 Action 차원) | 무작위 −104 → **−25** (성공률 0: 반경 0.1 기준이 7-D에서 매우 엄격) |
-| Resume (12k → 13k) | env_step·update 수·buffer(12000) 정상 복원 |
-| Checkpoint 재로드 평가 | 학습 직후 평가와 동일 (−121.06 = −121.06) |
+- 검증: `rl/` 단위 테스트, Pendulum-v1 return −1252 → −109(12k step), resume과 checkpoint 재로드가 정상이다. 상세는 [rl/README.md](rl/README.md)에 있다.
+- 실행 환경: Python 3.12.16, torch 2.7.1+cu126, LeRobot 0.6.2, hf-libero 0.1.4, robosuite 1.4.0, mujoco 3.8.1, GPU A10(summit2)
 
 ## 참고
 

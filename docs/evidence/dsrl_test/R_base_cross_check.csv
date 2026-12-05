@@ -1,0 +1,10 @@
+condition,episodes,same_initial_state,same_success,same_env_steps,same_trigger_step
+0cm,50,50,50,50,50
++x2,50,50,50,50,50
+-x2,50,50,50,50,50
++y2,50,50,50,50,50
+-y2,50,50,50,50,50
++x4,50,50,50,50,50
+-x4,50,50,50,50,50
++y4,50,50,50,50,50
+-y4,50,50,50,50,50
