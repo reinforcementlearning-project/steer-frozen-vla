@@ -1,7 +1,7 @@
 # Frozen SmolVLA + DSRL-SAC: Test 결과
 
 - 작성: 2026-11-29, 서버 `summit2`, 저장소 `~/steer-frozen-vla`, 브랜치 `dsrl/noise-sac`
-- 범위: DSRL-SAC 9개 정책의 test(9개 조건 × 50 에피소드), Frozen Base 및 Residual-SAC와의 비교.
+- 범위: DSRL-SAC 9개 정책의 test(9개 조건 × 50 에피소드), Frozen Base 및 Residual-SAC와의 비교, 교란 후 개입 제거(2026-12-05 추가).
 - 앞 문서: [`dsrl-validation.md`](dsrl-validation.md) (학습, checkpoint 선정, 공통 SAC 설정 문제)
 - 원본 결과: `results/dsrl_test/` (서버, git 미추적, 약 30MB). 요약 사본: [`docs/evidence/dsrl_test/`](evidence/dsrl_test/)
 - 표기: **측정**은 평가 보고서에서 직접 계산한 값이고, **추정**은 측정에 근거한 해석이다(인과 미확정).
@@ -18,7 +18,7 @@
 4. **학습하지 않은 Gaussian latent는 Base와 같다 (측정).** M3 +2.0%p(p = 0.69). seed 42/44의 4cm 이득은 noise를 바꾸기만 해서 생기는 것이 아니다(Gaussian 대비 +9.0, +9.5%p, 탐색).
 5. **Residual-SAC와는 구분되지 않는다 (측정).** 선정 checkpoint끼리의 paired 차이는 M2 −3.0 ~ −1.5%p, M3 −2.5 ~ +6.5%p이고 9개 검정 모두 Holm p ≥ 0.58이다.
 6. **최종 20k checkpoint는 Base보다 나쁘다 (측정).** M1 −10 ~ −16%p, M2 −10 ~ −19%p, M3 −6 ~ −9.5%p. Residual 최종 checkpoint보다도 8 ~ 16%p 낮다. 세 seed 모두 +x 방향이 무너지고 −x 4cm만 오른다(§5).
-7. **교란에 대한 "적응"인지는 확인하지 않았다.** 교란 후 개입 제거 실험과 400 step 진단을 아직 하지 않았다(§7).
+7. **4cm 이득이 교란 후의 latent에서 나오는지는 seed마다 다르다 (측정, 탐색).** 교란 후 latent를 Base noise로 되돌리면 seed 42는 이득이 사라지고(58.0 → 49.5%, p = 0.014), seed 44는 이득이 남는다(58.5 → 56.5%, Base 대비 +9.5%p). 일관된 "적응"의 근거는 없다(§3.7).
 
 ## 1. 설정
 
@@ -147,6 +147,32 @@ Base는 M1 94.0%, M2 81.0%, M3 47.0%다.
 - **추정:** 후보 19개 중 40 에피소드 점수가 가장 높은 것을 고르면, 우연히 높게 나온 점수가 뽑힌다(선정 편향). Validation 점수는 checkpoint 선정에만 쓰고 성능 추정치로 쓰지 않는다.
 - 선정에는 2cm validation 결과만 썼고 4cm 결과는 쓰지 않았다. 따라서 M3에는 이 선정 편향이 직접 들어가지 않는다.
 
+### 3.7 교란 후 개입 제거 (탐색, 보정 없음, `A_postperturb_ablation.csv`)
+
+- 계획: [`queue/ablation_plan.json`](evidence/dsrl_test/queue/ablation_plan.json). 2026-12-05 20:04 작성, 첫 에피소드는 20:44에 시작됐다. §3.2의 주 검정에 포함되지 않는다.
+- 방법: 선정 checkpoint를 `--post-perturb base`로 다시 평가했다(postoff). 물체가 옮겨진 뒤 첫 결정부터 정책 latent 대신 Frozen Base의 noise를 쓴다. 교란 조건 8개 × 50 에피소드, eval seed 0.
+- 검증(측정, `A_postperturb_sanity.csv`): 정책마다 400 에피소드 전부에서 초기 상태, 교란 step, 교란 전 latent가 full run과 같다. postoff에서 정책이 latent를 고른 결정은 에피소드당 평균 3.9개(전체 약 20.5개 중)다.
+
+| 정책 | 거리 | full | postoff | Base | full − postoff | full만 성공 / postoff만 성공 | McNemar p | postoff − Base (p) |
+|---|---|---|---|---|---|---|---|---|
+| s42_val | 2cm | 83.5 | 81.5 | 81.0 | +2.0 | 14 / 10 | 0.54 | +0.5 (1.0) |
+| s42_val | 4cm | 58.0 | 49.5 | 47.0 | **+8.5** | 30 / 13 | 0.014 | +2.5 (0.51) |
+| s43_val_rule | 2cm | 81.0 | 82.5 | 81.0 | −1.5 | 10 / 13 | 0.68 | +1.5 (0.66) |
+| s43_val_rule | 4cm | 52.5 | 50.5 | 47.0 | +2.0 | 19 / 15 | 0.61 | +3.5 (0.34) |
+| s43_val_trained | 2cm | 81.5 | 81.0 | 81.0 | +0.5 | 10 / 9 | 1.0 | 0.0 (1.0) |
+| s43_val_trained | 4cm | 50.5 | 53.0 | 47.0 | −2.5 | 18 / 23 | 0.53 | +6.0 (0.065) |
+| s44_val | 2cm | 82.5 | 81.5 | 81.0 | +1.0 | 22 / 20 | 0.88 | +0.5 (1.0) |
+| s44_val | 4cm | 58.5 | 56.5 | 47.0 | +2.0 | 22 / 18 | 0.64 | **+9.5** (0.013) |
+
+- **측정 (seed 42):** 교란 후 latent를 끄면 4cm 성공률이 Base 수준으로 돌아간다(49.5%, Base 대비 +2.5%p). 방향별로는 +x 4cm 20 → 13, +y 4cm 24 → 18, −x 4cm 40 → 36, −y 4cm 32 → 32다. seed 42의 4cm 이득은 교란 이후의 latent가 있어야 생긴다.
+- **측정 (seed 44):** 교란 후 latent를 꺼도 4cm 성공률이 거의 그대로이고(56.5%), Base 대비 이득(+9.5%p)이 남는다. seed 44의 4cm 이득은 교란 이전 약 4개 결정의 latent에서 나온다.
+- **측정 (seed 43):** 두 후보 모두 full과 postoff가 구분되지 않는다.
+- **측정 (2cm):** 어느 정책도 full, postoff, Base가 구분되지 않는다.
+- p는 보정하지 않은 값이다. 8개 비교에 Bonferroni를 적용하면 seed 42의 0.014도 0.05를 넘는다.
+- **해석의 한계:** seed 42의 결과는 "교란 이후에도 latent가 필요하다"는 것까지만 보여 준다. 그 latent가 교란 방향에 맞춰 달라지는지(반응)인지, 교란과 무관하게 같은 보정을 계속 넣는 것인지는 이 실험으로 구분할 수 없다(Residual 문서 §4.2의 C2 분기 분석이 필요하다).
+- Residual의 같은 실험(Residual 문서 §4.4)은 seed 42, 43에서 이득이 남고 seed 44에서 Base 수준으로 돌아갔다. 두 방법 모두 seed에 따라 결과가 갈리며, 어느 쪽에서도 일관된 사후 보정의 근거는 없다.
+- **결론:** "교란에 적응한다"는 표현은 쓰지 않는다.
+
 ## 4. Residual-SAC와의 비교 (측정, `R_dsrl_minus_residual.csv`)
 
 같은 seed의 선정 checkpoint끼리 에피소드별로 짝지었다(DSRL − Residual). Residual의 선정 checkpoint는 12k, 7k, 6k다.
@@ -197,9 +223,8 @@ Base는 M1 94.0%, M2 81.0%, M3 47.0%다.
 
 ## 7. 하지 않은 것
 
-- **교란 후 개입 제거**(`--post-perturb base`): 교란 뒤 latent를 기본 샘플링으로 되돌렸을 때 4cm 이득이 남는지 보지 않았다. 따라서 이득이 교란에 대한 반응인지, 교란 이전의 고정 보정인지 알 수 없다. "적응"이라는 표현은 쓰지 않는다.
 - **400 step 진단**: §3.5에서 240 ~ 280 step에도 성공이 늘고 있으므로, Residual 문서 §5.3처럼 ±y 4cm는 시간 제한에 잘렸을 가능성이 있다.
-- **C2 분기 분석**, timing 및 chunk phase 보조 세트.
+- **C2 분기 분석**(교란 방향별 latent 반응, §3.7의 해석에 필요), timing 및 chunk phase 보조 세트.
 - **설정을 고친 재학습**(확인 실험).
 
 ## 8. 한계
@@ -226,6 +251,7 @@ Base는 M1 94.0%, M2 81.0%, M3 47.0%다.
 - `T_perturbation_check.csv`, `T_success_by_horizon.csv`, `T_episode_difficulty.csv`, `T_latent_summary.csv`
 - `T_episodes.csv`: 에피소드별 요약 4,050행(성공, 길이, 교란 step, latent norm, 초기 상태 hash 앞 12자). 원본 보고서(약 30MB, 결정별 latent 포함)는 서버의 `results/dsrl_test/`에만 있다.
 - `R_base_cross_check.csv`, `R_dsrl_minus_residual.csv`, `R_residual_successes.csv`: Residual 평가 보고서를 읽어 만든 표.
+- `A_postperturb_ablation.csv`, `A_postperturb_by_condition.csv`, `A_postperturb_sanity.csv`: 교란 후 개입 제거(§3.7). 계획과 실행 스크립트는 `queue/`에 있다.
 
 ### 9.3 재현 명령 (서버, 저장소 루트)
 

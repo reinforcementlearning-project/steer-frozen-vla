@@ -1,0 +1,5 @@
+policy,episodes,same_initial_state,same_perturb_step,same_latents_before_perturbation,steered_decisions_per_episode,decisions_per_episode
+s42_val,400,400,400,400,3.92,20.83
+s43_val_rule,400,400,400,400,3.86,20.53
+s43_val_trained,400,400,400,400,3.86,20.6
+s44_val,400,400,400,400,3.88,20.3

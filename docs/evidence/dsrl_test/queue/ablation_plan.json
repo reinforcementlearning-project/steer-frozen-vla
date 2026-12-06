@@ -1,0 +1,17 @@
+{
+  "written": "2026-12-05T20:04:30",
+  "note": "Written before any ablation episode was run. Exploratory: not part of the primary tests in docs/dsrl-test.md.",
+  "question": "Does the 4cm gain of the selected DSRL checkpoints need the latents chosen after the perturbation?",
+  "policies": ["s42_val", "s43_val_rule", "s43_val_trained", "s44_val"],
+  "intervention": "eval_dsrl.py --post-perturb base: from the first decision after the object was moved, the VLA uses the Frozen Base noise instead of the policy latent",
+  "conditions": ["+x2", "-x2", "+y2", "-y2", "+x4", "-x4", "+y4", "-y4"],
+  "episodes_per_condition": 50,
+  "eval_seed": 0,
+  "comparison": "per policy and distance (2cm, 4cm; 200 paired episodes each): full (results/dsrl_test) vs postoff vs Frozen Base; exact McNemar on full vs postoff, unadjusted, as in the Residual ablation (docs/residual-robustness-evaluation.md 4.4)",
+  "sanity_check": "up to the perturbation an ablation episode must match the full run of the same policy: same initial state and same perturbation step",
+  "reading": {
+    "postoff close to full and still above Base": "the gain comes from the latents before the perturbation, not from a reaction to it",
+    "postoff back at Base": "the latents after the perturbation carry the gain",
+    "caveat": "with 200 paired episodes only differences of roughly 7%p or more can be told apart; a small difference is reported as not distinguishable"
+  }
+}

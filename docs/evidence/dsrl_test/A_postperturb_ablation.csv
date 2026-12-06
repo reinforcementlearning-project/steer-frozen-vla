@@ -1,0 +1,9 @@
+policy,metric,episodes,base_pct,full_pct,postoff_pct,full_minus_postoff_pp,full_only,postoff_only,mcnemar_p_full_vs_postoff,postoff_minus_base_pp,postoff_only_vs_base,base_only,mcnemar_p_postoff_vs_base
+s42_val,M2_2cm,200,81.0,83.5,81.5,2.0,14,10,0.54126,0.5,15,14,1.0
+s42_val,M3_4cm,200,47.0,58.0,49.5,8.5,30,13,0.01372,2.5,21,16,0.51138
+s43_val_rule,M2_2cm,200,81.0,81.0,82.5,-1.5,10,13,0.67764,1.5,12,9,0.66362
+s43_val_rule,M3_4cm,200,47.0,52.5,50.5,2.0,19,15,0.60759,3.5,23,16,0.33678
+s43_val_trained,M2_2cm,200,81.0,81.5,81.0,0.5,10,9,1.0,0.0,12,12,1.0
+s43_val_trained,M3_4cm,200,47.0,50.5,53.0,-2.5,18,23,0.53271,6.0,24,12,0.06525
+s44_val,M2_2cm,200,81.0,82.5,81.5,1.0,22,20,0.87761,0.5,16,15,1.0
+s44_val,M3_4cm,200,47.0,58.5,56.5,2.0,22,18,0.63583,9.5,36,17,0.01266
