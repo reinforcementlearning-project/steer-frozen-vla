@@ -19,7 +19,7 @@
   - 이득은 두 방법 모두 Frozen VLA가 약한 +x, +y 4cm 방향에 몰려 있다.
 - **"교란에 대한 적응"은 확인되지 않았다.**
   - Residual: 교란 직후부터 residual을 꺼도 유의한 손실이 없다. 같은 교란 직전 상태에서 방향만 바꿨을 때 residual이 달라지는 정도도 작다. → 방향과 무관한 고정 보정이다.
-  - DSRL: 같은 검사를 아직 하지 않았다.
+  - DSRL: 교란 후 latent를 Base noise로 되돌리면 seed 42는 4cm 이득이 사라지고(58.0 → 49.5%, p = 0.014, 보정 없음), seed 44는 이득이 남는다(56.5%, Base 대비 +9.5%p). seed마다 결과가 갈려 일관된 사후 보정의 근거는 없다. 방향별 분기 검사는 하지 않았다.
 - **학습을 끝까지(20k) 하면 오히려 나빠진다.** DSRL은 2cm에서 Base 대비 −10~−19%p다.
   - 공통 SAC 설정에서, 고정 entropy 보너스가 시간 초과 bootstrap을 통해 누적되는 문제가 원인 후보로 확인됐다. 재학습으로 확인하지는 않았다(§5).
 - Residual의 작은 이득은 교란 시점을 Middle(10~15cm), Late(5~10cm)로 바꾸면 거의 사라진다.
@@ -74,7 +74,7 @@
 | Residual-SAC s42 / s43 / s44 | 94 / 92 / 90 | 82.0 / 76.5 / 78.0 | 54.0 / 48.0 / 50.0 | +1.0 / −4.5 / −3.0 |
 | DSRL-SAC s42 / s43 / s44 | 84 / 82 / 78 | 71.0 / 66.0 / 62.0 | 41.0 / 40.0 / 37.5 | −10.0 / −15.0 / −19.0 |
 
-- 두 방법 모두 validation 최고점이 학습 중반(6k~15k)에 있었다. 끝까지 학습한 정책은 더 나쁘다.
+- Validation 최고점은 DSRL seed 43(2k, 업데이트 0번)을 빼면 학습 중반(6k~15k)에 있었다. 끝까지 학습한 정책은 더 나쁘다.
 - DSRL 최종 정책은 latent가 한쪽으로 크게 치우쳐 +x 교란에서 무너진다([DSRL](docs/dsrl-test.md) §5).
 
 ### 2.3 교란 시점 일반화 (Residual-SAC, Dynamic LIBERO v2, 학습하지 않은 조건)
@@ -99,9 +99,11 @@
 
 | 검사 | Residual-SAC | DSRL-SAC |
 |---|---|---|
-| 교란 후 개입 OFF ablation | Early·Middle·Late, 2cm·4cm 모두 유의한 손실 없음(가장 작은 p = 0.08, s44 Early 4cm). Late +x 4cm는 OFF 쪽이 2~4%p 높음 | 하지 않음 |
+| 교란 후 개입 OFF ablation | Early·Middle·Late, 2cm·4cm 모두 유의한 손실 없음(가장 작은 p = 0.08, s44 Early 4cm). Late +x 4cm는 OFF 쪽이 2~4%p 높음 | Early만 평가. 4cm: s42는 OFF에서 −8.5%p(58.0 → 49.5, p = 0.014)로 Base 수준이 된다. s44는 손실이 없고(−2.0%p, p = 0.64) OFF에서도 Base 대비 +9.5%p다. s43은 구분되지 않는다. 2cm는 모두 유의한 손실이 없다. p는 보정하지 않은 값이다 |
 | 같은 직전 상태에서 방향만 바꾼 분기 | 방향 특이 / 공통 residual = 0.06~0.21. 직후(k=1) 방향 특이 성분 ≤ 2e-5 | 하지 않음 |
-| 판정 | **방향과 무관한 고정 보정.** Reactive Adaptation 아님 | 미확인 |
+| 판정 | **방향과 무관한 고정 보정.** Reactive Adaptation 아님 | **seed에 따라 다르다.** s44는 교란 이전 latent에서 이득이 나오고, s42는 교란 이후 latent가 필요하다(방향에 반응하는지는 미확인). Reactive Adaptation의 일관된 근거 없음 |
+
+- DSRL 출처: [docs/dsrl-test.md](docs/dsrl-test.md) §3.7. seed 42의 p = 0.014는 8개 비교에 Bonferroni를 적용하면 0.05를 넘는다.
 
 ## 3. 환경: Dynamic LIBERO v2
 
@@ -174,7 +176,7 @@ scripts/run_robustness_chain.sh <seed>                          # Residual: 선�
 - **측정:**
   - `rl/` SAC는 entropy 계수를 고정(0.01)하면 매 step entropy 보너스를 Q에 더한다.
   - 280 step 시간 초과는 bootstrap되므로, 이 보너스가 누적되어 sparse 성공 보상(최대 1)을 넘는다.
-  - 그 결과 Q 평균이 Residual은 2.0~2.1, DSRL은 1.2~1.3에 이른다.
+  - 그 결과 Q 평균이 Residual은 2.0~2.1, DSRL은 1.3~1.4에 이른다.
   - DSRL critic은 15k 이후 세 seed 모두에서 시간 초과 에피소드를 성공 에피소드보다 높게 평가한다.
 - **추정:** 학습 후반의 성능 하락(§2.2)의 원인 후보다. 설정을 고쳐 다시 학습하는 확인 실험은 하지 않았다.
 - 참고: Residual의 고정 계수 0.01은, auto-α가 0.003~0.005까지 떨어지면서 entropy가 붕괴하고 단일 방향 편향이 생긴 문제를 피하려고 고른 값이다([진단 보고서](docs/residual-s42-diagnostics.md)).
@@ -189,7 +191,7 @@ scripts/run_robustness_chain.sh <seed>                          # Residual: 선�
 | [docs/residual-robustness-evaluation.md](docs/residual-robustness-evaluation.md) | Residual 3 seed 공식 평가, 적응 검사(C1~C4), 환경 검증, 400 step 진단 |
 | [docs/residual-v2-generalization.md](docs/residual-v2-generalization.md) | Residual Early/Middle/Late × 2cm/4cm 일반화, ablation, 분기 분석 |
 | [docs/dsrl-validation.md](docs/dsrl-validation.md) | DSRL 학습, checkpoint 선정, 공통 SAC 설정 문제 |
-| [docs/dsrl-test.md](docs/dsrl-test.md) | DSRL 공식 평가, Residual과의 paired 비교 |
+| [docs/dsrl-test.md](docs/dsrl-test.md) | DSRL 공식 평가, Residual과의 paired 비교, 교란 후 개입 ablation |
 | [docs/day1-runbook.md](docs/day1-runbook.md), [docs/day1-results.md](docs/day1-results.md), [docs/residual-seed42-training.md](docs/residual-seed42-training.md) | 초기 환경 구성과 파이프라인 검증 기록 |
 
 - 증거(CSV, JSON, 그림, 에피소드 단위 결과): `docs/evidence/<보고서별>/`
@@ -230,7 +232,8 @@ results/                     학습·평가 원본 (git 제외)
 | `envs/` Dynamic LIBERO v1/v2 | 이승연 | ✅ v2 구현, 시뮬레이터 및 Frozen VLA 검증, legacy 결과 재현 |
 | `models/smolvla_wrapper.py` | 이승연 | ✅ Frozen checkpoint, chunk 재계획 주기 검증 |
 | `policies/residual_policy.py`, `train_residual.py` | 이승연 | ✅ 3 seed 학습, 선정, 공식 평가, v2 일반화 평가 완료 |
-| DSRL 교란 후 개입 ablation, v2 시점 평가 | 이다혜 | ⬜ 하지 않음 |
+| DSRL 교란 후 개입 ablation | 이다혜 | ✅ 완료 ([docs/dsrl-test.md](docs/dsrl-test.md) §3.7) |
+| DSRL 방향 분기 분석, v2 시점 평가 | 이다혜 | ⬜ 하지 않음 |
 | 공통 SAC 설정 수정 후 재학습 | 공동 | ⬜ 하지 않음 (범위 밖) |
 
 ## 9. 한계
