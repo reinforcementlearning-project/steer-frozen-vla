@@ -95,6 +95,22 @@
 - Validation 최고점은 DSRL seed 43(2k, 업데이트 0번)을 빼면 학습 중반(6k~15k)에 있었다. 끝까지 학습한 정책은 더 나쁘다.
 - DSRL 최종 정책은 latent가 한쪽으로 크게 치우쳐 +x 교란에서 무너진다([DSRL](docs/dsrl-test.md) §5).
 
+### 2.2a 후속 대조군: 무학습 Random Residual
+
+6D 팔 보정, 계수 0.1, 그리퍼 제외는 학습된 Residual-SAC와 같다. 무학습 정책은 매 control step에 독립적인 tanh(N(0,1)) 벡터를 사용했다. 정책 RNG seed 42/43/44, 교란 9조건, 조건당 동일한 초기 상태와 VLA noise seed 50개(0–49)로 총 1,350 에피소드를 평가했다. 실제 보정 norm 평균은 약 0.1517이었다.
+
+| 정책 | M1 (0cm) | M2 (2cm) | M3 (4cm) |
+|---|---:|---:|---:|
+| Frozen Base | 94.0 | 81.0 | 47.0 |
+| Random Residual (42) | 86.0 | 79.5 | 48.5 |
+| Random Residual (43) | 90.0 | 78.5 | 54.0 |
+| Random Residual (44) | 90.0 | 77.0 | 46.0 |
+| Random Residual (평균) | 88.7 | 78.3 | 49.5 |
+| Residual-SAC (평균) | 94.7 | 84.5 | 53.8 |
+
+4cm에서는 무학습 보정도 Frozen Base보다 평균 +2.5%p 높았지만 0cm 및 2cm 성능은 낮아졌다. 학습된 Residual-SAC는 무학습 보정보다 세 조건 모두 높았다(4cm +4.3%p). 이는 기술적 비교이며 통계적 유의성을 확인한 결과는 아니다. [조건별 집계 CSV](docs/evidence/random_residual/success_counts.csv).
+
+
 ### 2.3 교란 시점 일반화 (Residual-SAC, Dynamic LIBERO v2, 학습하지 않은 조건)
 
 - 4방향 평균 성공률(%)이다. 모든 run에서 교란 적용률은 100%이고, 거부와 미발생은 0건이다.
@@ -280,9 +296,9 @@ results/                     학습·평가 원본 (git 제외)
 - 하이퍼파라미터 탐색은 하지 않았다. 각 방법은 고정 설정 하나에 대한 결과다.
 - 학습 granularity가 다르다. Residual은 step마다 행동하고 step당 1회 업데이트, DSRL은 chunk마다 행동하고 결정당 10회 업데이트한다. 20k step 동안 업데이트 수는 약 1.9만 대 1.8만이다.
 
-### 후속 실험 (미실행)
+### 후속 대조군 재현 및 추가 실험
 
-1. **Random Residual 대조군.** 같은 6D 팔, 보정 계수 0.1, 그리퍼 제외, control step마다 보정. `scripts/eval_residual.py --random-residual-seed`에 무학습 모드와 독립 정책 RNG를 구현했다. 초기 상태·VLA noise seed를 0–49로 고정하고 정책 RNG seed 42/43/44를 분리한다. 매 step `tanh(N(0,1))` 6개를 넣어 [-1,1] 범위를 맞추고, 0cm와 ±x/±y 2·4cm의 9조건 × 50회로 Frozen Base 및 선정 Residual과 비교한다. 실제 보정 norm도 보고한다. 고정 분산에서 크기 불일치가 크면 별도 validation에서 분산을 맞춘 민감도 분석을 사전에 정한다.
+1. **Random Residual 대조군 (완료).** 같은 6D 팔, 보정 계수 0.1, 그리퍼 제외, control step마다 보정. `scripts/eval_residual.py --random-residual-seed`에 무학습 모드와 독립 정책 RNG를 구현했다. 초기 상태·VLA noise seed를 0–49로 고정하고 정책 RNG seed 42/43/44를 분리한다. 매 step `tanh(N(0,1))` 6개를 넣어 [-1,1] 범위를 맞추고, 0cm와 ±x/±y 2·4cm의 9조건 × 50회로 Frozen Base 및 선정 Residual과 비교한다. 실제 보정 norm도 보고한다. 고정 분산에서 크기 불일치가 크면 별도 validation에서 분산을 맞춘 민감도 분석을 사전에 정한다.
    서버 실행 예시(검증용 첫 명령은 1 episode, 공식 비교는 아래 전체 27 job):
 
    ```bash
