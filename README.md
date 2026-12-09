@@ -7,10 +7,16 @@
 - **Residual-SAC** (이승연): VLA action에 잔차를 더한다. `a_exec = clip(a_base + 0.1·tanh(Δa))`. 6D 팔 보정이고 그리퍼는 보정하지 않는다. 매 control step마다 행동한다.
 - **DSRL-SAC** (이다혜): RL 정책이 flow-matching 초기 noise latent를 고른다. `a_exec = SmolVLA(obs, f(z))`. VLA chunk(10 step)마다 한 번 행동한다.
 
+## 제출 자료와 검토 방법
+
+- **결과 확인(GPU 불필요):** [Residual-SAC 결과 CSV](docs/evidence/residual_robustness/R_primary_metrics.csv), [DSRL-SAC 결과 CSV](docs/evidence/dsrl_test/T_primary_metrics.csv), [두 방법의 paired 비교 CSV](docs/evidence/dsrl_test/R_dsrl_minus_residual.csv).
+- **실행 재현:** §4의 전체 학습·평가는 CUDA GPU와 기존 summit2 환경을 전제로 한다. requirements.txt는 공통 SAC 및 테스트 의존성 목록이며 전체 시뮬레이터 설치를 대신하지 않는다. 다른 환경에서는 §10의 패키지 버전과 [LIBERO 경로 설정](docs/day1-runbook.md)을 참고한다. Residual 회귀 테스트에는 서버 절대경로로 지정된 체크포인트와 기존 평가 기록이 필요하다. DSRL은 학습된 s42 체크포인트가 없으면 해당 회귀 단계만 건너뛴다. [통합 PR #2](https://github.com/reinforcementlearning-project/steer-frozen-vla/pull/2)에 서버 검증 기록이 있다.
+- **모델:** [Frozen SmolVLA 공개 체크포인트](https://huggingface.co/lerobot/smolvla_libero)는 [다운로드 스크립트](scripts/prepare_smolvla.py)로 revision을 고정해 받는다. 학습된 Residual-SAC·DSRL-SAC 체크포인트는 Git에 없으며 현재 다운로드 링크가 없다. §4에서 새로 학습하거나 위 CSV로 결과를 검토할 수 있다.
+
 ## 1. 결론 요약
 
 - **두 방법 모두 Frozen SmolVLA 대비 강건성 개선이 통계적으로 확인되지 않았고, 두 방법끼리도 구분되지 않는다.**
-  - 사전 등록한 Base 대비 주 검정은 방법마다 9개(seed 3 × 지표 3)이고 Holm 보정을 했다.
+  - Base 대비 주 검정은 방법마다 9개(seed 3 × 지표 3)이며 Holm 보정을 했다. Residual의 검정 프로토콜은 사전 등록했고, DSRL에는 test 후 같은 검정 방식을 적용했다.
   - 이 중 0.05 미만은 Residual seed 42의 4cm 하나뿐이다(Holm p = 0.017). 그런데 seed 42는 test 결과를 본 뒤 설정을 골랐으므로 완전히 독립적인 검정이 아니다.
   - DSRL − Residual paired 검정 9개는 모두 Holm p ≥ 0.58이다.
 - **효과의 방향은 일관되지만 크기가 작다.**
