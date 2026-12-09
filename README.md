@@ -16,11 +16,11 @@
 
 ## 1. 결론 요약
 
-- **두 방법 모두 Frozen SmolVLA 대비 강건성 개선이 통계적으로 확인되지 않았고, 두 방법끼리도 구분되지 않는다.**
+- **세 학습 seed 평균에서 Frozen Base 대비 4cm 성공률은 Residual-SAC +6.8%p, DSRL-SAC +9.3%p였다.** 2cm에서는 각각 +3.5%p, +1.3%p였다. 이 표본만으로 방법의 우열이나 안정적인 개선을 결론 내리기 어렵다. 아래 §2.1에 seed 수준 요약과 보조 paired 검정을 함께 보고한다.
   - Base 대비 주 검정은 방법마다 9개(seed 3 × 지표 3)이며 Holm 보정을 했다. Residual의 검정 프로토콜은 사전 등록했고, DSRL에는 test 후 같은 검정 방식을 적용했다.
   - 이 중 0.05 미만은 Residual seed 42의 4cm 하나뿐이다(Holm p = 0.017). 그런데 seed 42는 test 결과를 본 뒤 설정을 골랐으므로 완전히 독립적인 검정이 아니다.
   - DSRL − Residual paired 검정 9개는 모두 Holm p ≥ 0.58이다.
-- **효과의 방향은 일관되지만 크기가 작다.**
+- **선정 체크포인트의 평균 개선은 4cm에서 더 컸다.**
   - 2cm(학습 조건): +0~+4.5%p
   - 4cm(학습하지 않은 크기): +3.5~+11.5%p
   - 이득은 두 방법 모두 Frozen VLA가 약한 +x, +y 4cm 방향에 몰려 있다.
@@ -63,6 +63,17 @@
   - 어느 쪽을 써도 결론은 같다.
 - 검정: 에피소드별 paired sign-flip permutation(200,000회), 방법마다 9개 검정에 Holm 보정, 95% paired bootstrap CI(10,000회).
 - 세부: [Residual](docs/residual-robustness-evaluation.md) §3, [DSRL](docs/dsrl-test.md) §3
+
+**학습 seed 평균 성공률 % [95% seed bootstrap 구간]**
+
+| 정책 | M1 0cm | M2 2cm | M3 4cm |
+|---|---:|---:|---:|
+| Frozen SmolVLA | 94.0 | 81.0 | 47.0 |
+| Residual-SAC (42/43/44) | 94.7 [94.0, 96.0] | 84.5 [84.0, 85.5] | 53.8 [52.0, 56.5] |
+| DSRL-SAC (42/43/44, 공식 s43 2k) | 92.0 [90.0, 96.0] | 82.3 [81.0, 83.5] | 56.3 [52.5, 58.5] |
+
+- seed별 성공률 3개를 복원추출하는 27개 순서 있는 표본의 평균을 전부 계산했다. 경험적 역누적분포의 2.5·97.5분위는 n=3에서 관측 최솟값·최댓값이 된다. 이 구간은 거친 기술 통계이며, 위·아래의 에피소드 단위 paired bootstrap과 계산 단위가 다르다. Frozen Base에는 학습 seed가 없다.
+- DSRL은 **학습하지 않은 Gaussian latent** 대조군도 평가했다. 4cm에서 Frozen Base 대비 +2.0%p였고, 세부 결과는 [DSRL 보고서](docs/dsrl-test.md) §3에 있다. 정책 성능과 개입 자체의 효과를 구분하기 위한 대조군이다.
 
 **DSRL − Residual (같은 seed, 에피소드별 paired)**
 
@@ -251,6 +262,12 @@ results/                     학습·평가 원본 (git 제외)
 - Residual seed 42는 완전히 독립적인 test가 아니다. DSRL 검정 방법은 test 후에 Residual 프로토콜을 그대로 적용했다.
 - 하이퍼파라미터 탐색은 하지 않았다. 각 방법은 고정 설정 하나에 대한 결과다.
 - 학습 granularity가 다르다. Residual은 step마다 행동하고 step당 1회 업데이트, DSRL은 chunk마다 행동하고 결정당 10회 업데이트한다. 20k step 동안 업데이트 수는 약 1.9만 대 1.8만이다.
+
+### 후속 실험 (미실행)
+
+1. **Random Residual 대조군.** 같은 6D 팔, 보정 계수 0.1, 그리퍼 제외, control step마다 보정. `scripts/eval_residual.py`에 무학습 모드와 독립 정책 RNG를 추가한다. 초기 상태·VLA noise seed를 0–49로 고정하고 정책 RNG seed 42/43/44를 분리한다. 매 step `tanh(N(0,1))` 6개를 넣어 [-1,1] 범위를 맞추고, 0cm와 ±x/±y 2·4cm의 9조건 × 50회로 Frozen Base 및 선정 Residual과 비교한다. 실제 보정 norm도 보고한다. 고정 분산에서 크기 불일치가 크면 별도 validation에서 분산을 맞춘 민감도 분석을 사전에 정한다.
+2. **할인 민감도.** 현재 두 코드의 γ=0.99는 Residual의 1 control step과 DSRL의 10-step chunk에 각각 적용된다. DSRL에서 같은 control-step 목표를 맞추려면 길이 k인 chunk의 bootstrap에 0.99^k(정규 10-step에서 약 0.90438), chunk 내부 보상은 Σᵢ 0.99^i rᵢ로 합산해야 한다. k가 달라지는 짧은 chunk도 실제 길이를 기록한다. `train_dsrl.py --gamma 0.904382075`만 바꾸는 실행은 예정된 할인 민감도 검사지, 정확한 목표 일치가 아니다.
+3. **보상·critic 진단.** 성공·시간 초과 종료의 Q, 엔트로피 보너스, 실제 성공률을 같은 seed에서 나란히 기록한다. 280 step이 과제의 유한 horizon인지 외부 truncation인지 먼저 명시하고, 의도한 목적에 맞는 timeout 처리와 entropy 설정을 한 번에 하나씩 바꿔 비교한다. 현재 결과만으로 원인을 확정하지 않는다.
 
 ## 10. 공통 SAC 사용법 (요약)
 
