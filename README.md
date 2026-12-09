@@ -265,7 +265,24 @@ results/                     학습·평가 원본 (git 제외)
 
 ### 후속 실험 (미실행)
 
-1. **Random Residual 대조군.** 같은 6D 팔, 보정 계수 0.1, 그리퍼 제외, control step마다 보정. `scripts/eval_residual.py`에 무학습 모드와 독립 정책 RNG를 추가한다. 초기 상태·VLA noise seed를 0–49로 고정하고 정책 RNG seed 42/43/44를 분리한다. 매 step `tanh(N(0,1))` 6개를 넣어 [-1,1] 범위를 맞추고, 0cm와 ±x/±y 2·4cm의 9조건 × 50회로 Frozen Base 및 선정 Residual과 비교한다. 실제 보정 norm도 보고한다. 고정 분산에서 크기 불일치가 크면 별도 validation에서 분산을 맞춘 민감도 분석을 사전에 정한다.
+1. **Random Residual 대조군.** 같은 6D 팔, 보정 계수 0.1, 그리퍼 제외, control step마다 보정. `scripts/eval_residual.py --random-residual-seed`에 무학습 모드와 독립 정책 RNG를 구현했다. 초기 상태·VLA noise seed를 0–49로 고정하고 정책 RNG seed 42/43/44를 분리한다. 매 step `tanh(N(0,1))` 6개를 넣어 [-1,1] 범위를 맞추고, 0cm와 ±x/±y 2·4cm의 9조건 × 50회로 Frozen Base 및 선정 Residual과 비교한다. 실제 보정 norm도 보고한다. 고정 분산에서 크기 불일치가 크면 별도 validation에서 분산을 맞춘 민감도 분석을 사전에 정한다.
+   서버 실행 예시(검증용 첫 명령은 1 episode, 공식 비교는 아래 전체 27 job):
+
+   ```bash
+   source scripts/server_env.sh 0
+   "$PY" -B scripts/eval_residual.py --random-residual-seed 42 --v2-set primary \
+     --v2-condition=+x2 --episodes 1 --seed 0 --out results/random_residual/smoke_s42_px2.json
+   for seed in 42 43 44; do
+     for cond in 0cm +x2 -x2 +y2 -y2 +x4 -x4 +y4 -y4; do
+       set=primary
+       [[ "$cond" != *4 ]] || set=distance_4cm
+       "$PY" -B scripts/eval_residual.py --random-residual-seed "$seed" --v2-set "$set" \
+         --v2-condition="$cond" --episodes 50 --seed 0 \
+         --out "results/random_residual/s${seed}_${cond}.json" || exit 1
+     done
+   done
+   ```
+
 2. **할인 민감도.** 현재 두 코드의 γ=0.99는 Residual의 1 control step과 DSRL의 10-step chunk에 각각 적용된다. DSRL에서 같은 control-step 목표를 맞추려면 길이 k인 chunk의 bootstrap에 0.99^k(정규 10-step에서 약 0.90438), chunk 내부 보상은 Σᵢ 0.99^i rᵢ로 합산해야 한다. k가 달라지는 짧은 chunk도 실제 길이를 기록한다. `train_dsrl.py --gamma 0.904382075`만 바꾸는 실행은 예정된 할인 민감도 검사지, 정확한 목표 일치가 아니다.
 3. **보상·critic 진단.** 성공·시간 초과 종료의 Q, 엔트로피 보너스, 실제 성공률을 같은 seed에서 나란히 기록한다. 280 step이 과제의 유한 horizon인지 외부 truncation인지 먼저 명시하고, 의도한 목적에 맞는 timeout 처리와 entropy 설정을 한 번에 하나씩 바꿔 비교한다. 현재 결과만으로 원인을 확정하지 않는다.
 
