@@ -35,6 +35,8 @@ def main():
     p.add_argument("--checkpoint", help="trainer checkpoint (e.g. <run>/checkpoints/latest.pt)")
     p.add_argument("--zero-residual", action="store_true",
                    help="frozen-base control: residual = 0 (same code path as smoke_rollout.py)")
+    p.add_argument("--random-residual-seed", type=int,
+                   help="untrained 6D tanh-normal residual; independent policy RNG seed")
     p.add_argument("--axis", type=int, default=1, help="perturbation axis (0=x, 1=y); default matches training")
     p.add_argument("--direction", type=int, default=1, help="perturbation sign (+1/-1); default matches training")
     p.add_argument("--scale-override", type=float, default=None,
@@ -63,8 +65,11 @@ def main():
     out = ROOT / args.out
     if out.exists():
         p.error(f"Refusing to overwrite existing report: {out}")
-    if bool(args.checkpoint) == args.zero_residual:
-        p.error("give exactly one of --checkpoint or --zero-residual")
+    random_residual = args.random_residual_seed is not None
+    if sum((bool(args.checkpoint), args.zero_residual, random_residual)) != 1:
+        p.error("give exactly one of --checkpoint, --zero-residual or --random-residual-seed")
+    if random_residual and args.random_residual_seed < 0:
+        p.error("--random-residual-seed must be nonnegative")
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
 
@@ -98,7 +103,7 @@ def main():
     if args.target:
         sim_env = DynamicLibero(sim_env, PerturbationConfig(args.target, args.distance_cm / 100,
                                                             axis=args.axis, direction=args.direction))
-    residual_dims = int(state["agent"]["action_spec"]["dim"]) if state is not None else 7
+    residual_dims = int(state["agent"]["action_spec"]["dim"]) if state is not None else (6 if random_residual else 7)
     exec_scale = args.alpha if args.scale_override is None else args.scale_override
     env = ResidualEnv(sim_env, base, exec_scale, max_steps=args.max_steps, residual_dims=residual_dims)
     agent = None
@@ -108,10 +113,10 @@ def main():
         agent.actor.eval()
 
     report = {"args": vars(args), "artifacts": artifacts,
-              "checkpoint": str(ckpt_path) if ckpt_path else "frozen_base_zero_residual",
+              "checkpoint": str(ckpt_path) if ckpt_path else ("random_residual" if random_residual else "frozen_base_zero_residual"),
               "checkpoint_sha256": hashlib.sha256(ckpt_path.read_bytes()).hexdigest() if ckpt_path else None,
               "checkpoint_trainer": {k: v for k, v in state["trainer"].items() if k != "config"} if state else None,
-              "deterministic": not args.stochastic, "residual_dims": residual_dims,
+              "deterministic": not (args.stochastic or random_residual), "residual_dims": residual_dims,
               "dynamic_libero_v2_config": config_to_dict(v2_cfg) if v2_cfg is not None else None,
               "executed_residual_scale": exec_scale,
               "residual_off_after_perturb": args.residual_off_after_perturb,
@@ -124,6 +129,8 @@ def main():
     steps = {k: [] for k in ("episode", "step", "obs", "u", "base_action", "exec_action")}
     try:
         for episode in range(args.episodes):
+            policy_rng = (np.random.default_rng([args.random_residual_seed, episode])
+                          if random_residual else None)
             obs, info = env.reset(seed=args.seed + episode)
             initial_state = np.asarray(sim_env._env.env.sim.get_state().flatten())
             initial_state_hash = hashlib.sha256(initial_state.tobytes()).hexdigest()
@@ -131,7 +138,11 @@ def main():
             ret, calls, norms = 0., info["vla_calls"], []
             perturbed = False
             for step in range(args.max_steps):
-                if agent is None or (args.residual_off_after_perturb and perturbed):
+                if args.residual_off_after_perturb and perturbed:
+                    residual = np.zeros(residual_dims, dtype=np.float32)
+                elif policy_rng is not None:
+                    residual = np.tanh(policy_rng.standard_normal(residual_dims)).astype(np.float32)
+                elif agent is None:
                     residual = np.zeros(residual_dims, dtype=np.float32)
                 else:
                     with torch.no_grad():
