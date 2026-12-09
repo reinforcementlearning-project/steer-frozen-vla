@@ -9,6 +9,7 @@
 
 ## 제출 자료와 검토 방법
 
+- **보고서:** [Team ainstein 프로젝트 보고서 (공개용 슬라이드 PDF)](docs/ainstein-project-report.pdf).
 - **결과 확인(GPU 불필요):** [Residual-SAC 결과 CSV](docs/evidence/residual_robustness/R_primary_metrics.csv), [DSRL-SAC 결과 CSV](docs/evidence/dsrl_test/T_primary_metrics.csv), [두 방법의 paired 비교 CSV](docs/evidence/dsrl_test/R_dsrl_minus_residual.csv).
 - **실행 재현:** §4의 전체 학습·평가는 CUDA GPU와 기존 summit2 환경을 전제로 한다. requirements.txt는 공통 SAC 및 테스트 의존성 목록이며 전체 시뮬레이터 설치를 대신하지 않는다. 다른 환경에서는 §10의 패키지 버전과 [LIBERO 경로 설정](docs/day1-runbook.md)을 참고한다. Residual 회귀 테스트에는 서버 절대경로로 지정된 체크포인트와 기존 평가 기록이 필요하다. DSRL은 학습된 s42 체크포인트가 없으면 해당 회귀 단계만 건너뛴다. [통합 PR #2](https://github.com/reinforcementlearning-project/steer-frozen-vla/pull/2)에 서버 검증 기록이 있다.
 - **모델:** [Frozen SmolVLA 공개 체크포인트](https://huggingface.co/lerobot/smolvla_libero)는 [다운로드 스크립트](scripts/prepare_smolvla.py)로 revision을 고정해 받는다. 학습된 Residual-SAC·DSRL-SAC 체크포인트는 Git에 없으며 현재 다운로드 링크가 없다. §4에서 새로 학습하거나 위 CSV로 결과를 검토할 수 있다.
