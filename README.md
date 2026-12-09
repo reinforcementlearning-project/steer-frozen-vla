@@ -12,7 +12,7 @@
 - **보고서:** [Team ainstein 프로젝트 보고서 (공개용 슬라이드 PDF)](docs/ainstein-project-report.pdf).
 - **결과 확인(GPU 불필요):** [Residual-SAC 결과 CSV](docs/evidence/residual_robustness/R_primary_metrics.csv), [DSRL-SAC 결과 CSV](docs/evidence/dsrl_test/T_primary_metrics.csv), [두 방법의 paired 비교 CSV](docs/evidence/dsrl_test/R_dsrl_minus_residual.csv).
 - **실행 재현:** §4의 전체 학습·평가는 CUDA GPU와 기존 summit2 환경을 전제로 한다. requirements.txt는 공통 SAC 및 테스트 의존성 목록이며 전체 시뮬레이터 설치를 대신하지 않는다. 다른 환경에서는 §10의 패키지 버전과 [LIBERO 경로 설정](docs/day1-runbook.md)을 참고한다. Residual 회귀 테스트에는 서버 절대경로로 지정된 체크포인트와 기존 평가 기록이 필요하다. DSRL은 학습된 s42 체크포인트가 없으면 해당 회귀 단계만 건너뛴다. [통합 PR #2](https://github.com/reinforcementlearning-project/steer-frozen-vla/pull/2)에 서버 검증 기록이 있다.
-- **모델:** [Frozen SmolVLA 공개 체크포인트](https://huggingface.co/lerobot/smolvla_libero)는 [다운로드 스크립트](scripts/prepare_smolvla.py)로 revision을 고정해 받는다. 학습된 Residual-SAC·DSRL-SAC 체크포인트는 Git에 없으며 현재 다운로드 링크가 없다. §4에서 새로 학습하거나 위 CSV로 결과를 검토할 수 있다.
+- **모델:** [Frozen SmolVLA 공개 체크포인트](https://huggingface.co/lerobot/smolvla_libero)는 [다운로드 스크립트](scripts/prepare_smolvla.py)로 revision을 고정해 받는다. 학습된 Residual-SAC의 공식 평가 체크포인트는 [GitHub Release](https://github.com/reinforcementlearning-project/steer-frozen-vla/releases/tag/residual-checkpoints-v1)에서 받을 수 있다(§4). 학습된 DSRL-SAC 체크포인트는 아직 공개 다운로드 링크가 없다.
 
 ## 1. 결론 요약
 
@@ -172,6 +172,23 @@ scripts/launch_residual_variant.sh 6d_rand_fixa001 <gpu> <seed>            # Res
 "$PY" -B train_dsrl.py --preset train_v1 --seed <seed> --run-dir results/dsrl_train_v1_s<seed>   # DSRL-SAC
 ```
 
+### Residual-SAC 학습 체크포인트 다운로드
+
+[GitHub Release](https://github.com/reinforcementlearning-project/steer-frozen-vla/releases/tag/residual-checkpoints-v1) · [직접 다운로드 (.tar.gz, 7.7 MB)](https://github.com/reinforcementlearning-project/steer-frozen-vla/releases/download/residual-checkpoints-v1/residual-selected-checkpoints.tar.gz)
+
+공식 평가에 사용한 trainer 체크포인트 원본 3개(seed 42: 12k, seed 43: 7k, seed 44: 6k)와 파일별 `SHA256SUMS`를 포함한다. DSRL 및 Frozen SmolVLA는 포함하지 않았다.
+
+```bash
+archive=residual-selected-checkpoints.tar.gz
+curl -fL https://github.com/reinforcementlearning-project/steer-frozen-vla/releases/download/residual-checkpoints-v1/$archive -o "$archive" &&
+  printf '%s  %s\n' '2c6883aa25b5e47d2d97613f6c06833ded5b5ebbc794da82b142014aa5b65987' "$archive" | sha256sum -c - &&
+  mkdir -p results/released-residual &&
+  tar -xzf "$archive" -C results/released-residual &&
+  (cd results/released-residual && sha256sum -c SHA256SUMS)
+```
+
+검증 후 `scripts/eval_residual.py --checkpoint <ckpt>`에 해당 seed의 `.pt` 파일을 지정한다. Frozen SmolVLA는 별도로 준비한다.
+
 **Checkpoint 선정과 평가**
 
 ```bash
@@ -213,7 +230,7 @@ scripts/run_robustness_chain.sh <seed>                          # Residual: 선�
 | [docs/day1-runbook.md](docs/day1-runbook.md), [docs/day1-results.md](docs/day1-results.md), [docs/residual-seed42-training.md](docs/residual-seed42-training.md) | 초기 환경 구성과 파이프라인 검증 기록 |
 
 - 증거(CSV, JSON, 그림, 에피소드 단위 결과): `docs/evidence/<보고서별>/`
-- 원본 평가 보고서와 checkpoint: 서버 `results/` (git 미추적)
+- 전체 원본 평가 보고서와 학습 기록: 서버 `results/` (git 미추적). 공식 Residual-SAC 선정 체크포인트 3개는 §4의 공개 Release에 별도 게시했다.
 
 ## 7. 저장소 구조
 
